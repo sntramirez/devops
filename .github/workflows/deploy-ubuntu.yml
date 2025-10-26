@@ -1,0 +1,61 @@
+name: Deploy to Ubuntu Server
+
+# Se activa cuando hay push a la rama develop
+on:
+  push:
+    branches:
+      - develop
+
+jobs:
+  deploy:
+    name: Deploy to Ubuntu Server
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to Ubuntu Server via SSH
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.UBUNTU_HOST }}
+          username: ${{ secrets.UBUNTU_USER }}
+          key: ${{ secrets.UBUNTU_SSH_KEY }}
+          port: ${{ secrets.UBUNTU_PORT || 22 }}
+          script: |
+            # Directorio donde se desplegará la aplicación
+            APP_DIR="${{ secrets.APP_DIRECTORY || '~/app' }}"
+            REPO_URL="${{ github.server_url }}/${{ github.repository }}.git"
+
+            echo "🚀 Iniciando deployment..."
+
+            # Crear directorio si no existe
+            mkdir -p $APP_DIR
+            cd $APP_DIR
+
+            # Si es la primera vez, clonar el repositorio
+            if [ ! -d ".git" ]; then
+              echo "📦 Clonando repositorio..."
+              git clone -b develop $REPO_URL .
+            else
+              echo "🔄 Actualizando código..."
+              git fetch origin develop
+              git reset --hard origin/develop
+            fi
+
+            # Instalar dependencias de Node.js
+            echo "📚 Instalando dependencias..."
+            npm install
+
+            # Detener proceso anterior si existe (usando PM2)
+            echo "🛑 Deteniendo aplicación anterior..."
+            pm2 stop app || true
+            pm2 delete app || true
+
+            # Iniciar la aplicación con PM2
+            echo "▶️ Iniciando aplicación..."
+            pm2 start npm --name "app" -- start
+            pm2 save
+
+            echo "✅ Deployment completado exitosamente!"
+            pm2 status
